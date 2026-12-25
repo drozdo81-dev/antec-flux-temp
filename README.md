@@ -10,7 +10,7 @@ service starts at **desktop login** by default. Choose **system mode** to
 start at boot, before anyone logs in. Both modes run without root privileges
 and leave fan and pump control to your existing setup.
 
-![Antec FLUX Pro display showing CPU at 27.9 °C and GPU at 40.0 °C](docs/flux-pro.webp)
+![Antec FLUX Pro display showing CPU at 27.9 °C and GPU at 40.0 °C](docs/flux-pro-2304.webp)
 
 *Antec FLUX Pro Noctua Edition running antec-flux-temp 1.2.0 on Kubuntu 26.04 with AMD Ryzen and NVIDIA GeForce RTX.*
 
