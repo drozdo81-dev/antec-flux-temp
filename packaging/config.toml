@@ -1,0 +1,4 @@
+# Optional configuration. Both service modes use these defaults.
+cpu = "auto"
+gpu = "auto"
+sample_interval = 2.0

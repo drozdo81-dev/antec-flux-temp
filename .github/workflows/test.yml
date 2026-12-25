@@ -18,12 +18,12 @@ jobs:
           ./build.sh
           dpkg-deb --contents dist/*.deb
           (cd dist && sha256sum -c SHA256SUMS)
-      - name: Check clean install and migration from the pinned 1.1.1 release
+      - name: Check clean install and migration from the pinned 1.1.2 release
         run: |
-          curl -fsSL --retry 3 https://github.com/drozdo81-dev/antec-flux-temp/releases/download/v1.1.1/antec-flux-temp_1.1.1-1_amd64.deb -o old.deb
-          echo 'cee7573189cf0ac68362bc16258fcb2b4c0273c9a74ae89608dfccf9161eee9a  old.deb' | sha256sum -c -
+          curl -fsSL --retry 3 https://github.com/drozdo81-dev/antec-flux-temp/releases/download/v1.1.2/antec-flux-temp_1.1.2-1_amd64.deb -o old.deb
+          echo '525c5650722b34e9657a113081bb07b7ab214c2809cd919f569e00d958e9d286  old.deb' | sha256sum -c -
           ./tests/package-lifecycle.sh dist/*.deb old.deb
-      - name: Upgrade active user service in disposable hosted VM
+      - name: Upgrade and switch both services in a disposable hosted VM
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'drozdo81-dev/antec-flux-temp'
         run: |
           set -euo pipefail
@@ -48,6 +48,39 @@ jobs:
           test "$(pid)" -gt 0
           test "$(pid)" != "$old"
           antec-flux-temp --version
-          sudo dpkg --purge antec-flux-temp
-          test ! -e /usr/bin/antec-flux-temp
+          sudo systemctl start systemd-udevd.service
+          sudo antec-flux-temp --service-mode system
+          systemctl is-enabled "$unit"
+          systemctl is-active "$unit"
+          test "$(systemctl show "$unit" -p User --value)" = antec-flux-temp
+          systemctl --user start "$unit"
           if systemctl --user is-active --quiet "$unit"; then exit 1; fi
+
+          # A system-mode upgrade keeps the profile and restarts the daemon.
+          conf=/etc/antec-flux-temp/config.toml
+          echo 'gpu = "none"' | sudo tee "$conf"
+          before=$(systemctl show "$unit" -p MainPID --value)
+          sudo dpkg -i dist/*.deb
+          sleep 2
+          systemctl is-active "$unit"
+          test "$(systemctl show "$unit" -p MainPID --value)" != "$before"
+          grep -Fxq 'gpu = "none"' "$conf"
+
+          # Model a desktop session without installing a display manager.
+          printf '[Unit]\nWants=graphical-session.target\n' > "$XDG_RUNTIME_DIR/systemd/user/test-desktop.target"
+          systemctl --user daemon-reload
+          systemctl --user start test-desktop.target
+          systemctl --user is-active graphical-session.target
+          sudo antec-flux-temp --service-mode user
+          if systemctl is-active --quiet "$unit"; then exit 1; fi
+          systemctl --user is-active "$unit"
+          sudo antec-flux-temp --service-mode system
+          sudo dpkg --remove antec-flux-temp
+          test -f "$conf"
+          test ! -e /usr/bin/antec-flux-temp
+          test ! -L "/etc/systemd/system/multi-user.target.wants/$unit"
+          if systemctl is-active --quiet "$unit"; then exit 1; fi
+          if systemctl --user is-active --quiet "$unit"; then exit 1; fi
+          sudo dpkg --purge antec-flux-temp
+          test ! -e "$conf"
+          test ! -e /etc/antec-flux-temp/system-mode

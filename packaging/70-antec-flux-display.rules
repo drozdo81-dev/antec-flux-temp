@@ -1,1 +1,1 @@
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2022", ATTR{idProduct}=="0522", ATTR{bcdDevice}=="0006", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2022", ATTR{idProduct}=="0522", ATTR{bcdDevice}=="0006", GROUP="antec-flux-temp", MODE="0660", TAG+="uaccess"

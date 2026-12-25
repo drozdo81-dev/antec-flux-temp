@@ -1,0 +1,26 @@
+[Unit]
+Description=Antec FLUX Pro CPU and GPU display (system mode)
+ConditionPathExists=/etc/antec-flux-temp/system-mode
+After=systemd-udevd.service
+
+[Service]
+Type=exec
+User=antec-flux-temp
+Group=antec-flux-temp
+ExecStart=/usr/bin/antec-flux-temp --system
+Restart=on-failure
+RestartSec=8
+RestartPreventExitStatus=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

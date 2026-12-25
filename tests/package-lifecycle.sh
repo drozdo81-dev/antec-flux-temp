@@ -19,7 +19,9 @@ mkdir -p "$db/info" "$tmp/bin"
 export HOME="$tmp/home"
 mkdir "$HOME"
 # Import just the installed dependency metadata. No changes to the host DB.
-for dep in python3 libusb-1.0-0 systemd udev init-system-helpers ${TEST_NVML_PROVIDER:+"$TEST_NVML_PROVIDER"}; do
+tomli=
+if ! /usr/bin/python3 -I -c 'import tomllib' 2>/dev/null; then tomli=python3-tomli; fi
+for dep in python3 $tomli libusb-1.0-0 systemd udev init-system-helpers ${TEST_NVML_PROVIDER:+"$TEST_NVML_PROVIDER"}; do
     name=$(dpkg-query -W -f='${binary:Package}' "$dep")
     dpkg-query -s "$dep" >> "$db/status"
     echo >> "$db/status"
@@ -30,9 +32,12 @@ done
 export PATH="$tmp/bin:/usr/sbin:/sbin:$PATH" HOOK_LOG="$tmp/actions"
 cat > "$tmp/bin/deb-systemd-invoke" <<'STUB'
 #!/bin/sh
-echo "$*" >> "$HOOK_LOG"
+echo "${0##*/} $*" >> "$HOOK_LOG"
 STUB
 chmod +x "$tmp/bin/deb-systemd-invoke"
+for tool in systemctl systemd-sysusers udevadm; do
+    ln -s deb-systemd-invoke "$tmp/bin/$tool"
+done
 
 stage() {
     dpkg --root="$root" --log="$tmp/dpkg.log" --force-not-root \
@@ -44,10 +49,29 @@ installed() {
 units=$root/usr/lib/systemd/user
 link=$units/graphical-session.target.wants/$p.service
 rule=$root/usr/lib/udev/rules.d/70-antec-flux-display.rules
+system=$root/usr/lib/systemd/system/$p.service
+config=$root/etc/$p
+sysusers=$root/usr/lib/sysusers.d/$p.conf
 check_install() {
     installed "$version"
     test -x "$root/usr/bin/$p"
     test -s "$rule"
+    grep -Fq 'GROUP="antec-flux-temp", MODE="0660", TAG+="uaccess"' "$rule"
+    grep -Fxq "ConditionPathExists=!/etc/$p/system-mode" "$units/$p.service"
+    grep -Fxq "ConditionPathExists=/etc/$p/system-mode" "$system"
+    grep -Fxq "User=$p" "$system"
+    grep -Fxq "Group=$p" "$system"
+    grep -Fxq "ExecStart=/usr/bin/$p --system" "$system"
+    grep -q "^u $p .* /usr/sbin/nologin$" "$sysusers"
+    test -d "$config"
+    test -s "$root/usr/lib/$p/service_mode.py"
+    test -s "$root/usr/share/doc/$p/examples/config.toml"
+    "$root/usr/bin/$p" --version | grep -Fxq "$p ${version%-*}"
+    # Exercise the private module import from the packaged -I entry point.
+    rc=0
+    "$root/usr/bin/$p" --service-mode user 2>"$tmp/error" || rc=$?
+    test "$rc" = 2
+    grep -Fq "sudo $p --service-mode user" "$tmp/error"
     test -s "$root/usr/share/doc/$p/docs/sensors.md"
     test -s "$root/usr/share/doc/$p/LICENSE"
     test "$(readlink -e "$link")" = "$units/$p.service"
@@ -57,36 +81,80 @@ check_install() {
     done
 }
 check_remove() {
+    echo 'gpu = "none"' > "$config/config.toml"
+    touch "$config/system-mode"
+    stage --install "$new"
+    check_install
+    grep -Fxq 'gpu = "none"' "$config/config.toml"
+    test -f "$config/system-mode"
     stage --remove "$p"
+    test ! -e "$system"
+    test ! -e "$sysusers"
+    test ! -e "$root/usr/lib/$p"
+    test -f "$config/system-mode"
+    test -s "$config/config.toml"
     test ! -e "$root/usr/bin/$p"
     test ! -e "$units/$p.service"
     test ! -L "$link"
     test ! -e "$rule"
     stage --purge "$p"
     test ! -e "$db/info/$p.postrm"
+    test ! -e "$config"
 }
 
 stage --install "$new"
 check_install
-if [ -d /run/systemd/system ]; then
-    # Exercise the live-system branches with a recording helper only.
-    (
-        unset DPKG_ROOT
-        "$db/info/$p.postinst" configure
-        "$db/info/$p.prerm" upgrade "$version"
-        "$db/info/$p.postinst" configure 1.1.0-1
-        "$db/info/$p.prerm" remove
-        "$db/info/$p.postrm" remove
-    )
-    diff -u - "$HOOK_LOG" <<'ACTIONS'
---user daemon-reload
---user daemon-reload
---user restart antec-flux-temp.service
---user stop antec-flux-temp.service
---user daemon-reload
+test ! -e "$config/system-mode"
+test ! -e "$HOOK_LOG"
+# Exercise both live-system branches with recording helpers only. Redirect
+# the marker and systemd detection to the staging tree, even on non-VM CI.
+mkdir -p "$root/run/systemd/system"
+for hook in postinst prerm postrm; do
+    sed -e "s|/run/systemd/system|$root/run/systemd/system|g" \
+        -e "s|/etc/$p|$config|g" "$db/info/$p.$hook" > "$tmp/$hook"
+done
+(
+    unset DPKG_ROOT
+    sh "$tmp/postinst" configure
+    sh "$tmp/prerm" upgrade "$version"
+    sh "$tmp/postinst" configure 1.1.2-1
+    touch "$config/system-mode"
+    sh "$tmp/postinst" configure "$version"
+    sh "$tmp/prerm" remove
+    sh "$tmp/postrm" remove
+    test -f "$config/system-mode"
+    sh "$tmp/prerm" upgrade 1.1.2-1
+    test ! -e "$config/system-mode"
+)
+diff -u - "$HOOK_LOG" <<'ACTIONS'
+systemd-sysusers /usr/lib/sysusers.d/antec-flux-temp.conf
+udevadm control --reload-rules
+udevadm trigger --settle --action=change --subsystem-match=usb --attr-match=idVendor=2022 --attr-match=idProduct=0522 --attr-match=bcdDevice=0006
+systemctl daemon-reload
+deb-systemd-invoke --user daemon-reload
+systemd-sysusers /usr/lib/sysusers.d/antec-flux-temp.conf
+udevadm control --reload-rules
+udevadm trigger --settle --action=change --subsystem-match=usb --attr-match=idVendor=2022 --attr-match=idProduct=0522 --attr-match=bcdDevice=0006
+systemctl daemon-reload
+deb-systemd-invoke --user daemon-reload
+deb-systemd-invoke --user restart antec-flux-temp.service
+systemd-sysusers /usr/lib/sysusers.d/antec-flux-temp.conf
+udevadm control --reload-rules
+udevadm trigger --settle --action=change --subsystem-match=usb --attr-match=idVendor=2022 --attr-match=idProduct=0522 --attr-match=bcdDevice=0006
+systemctl daemon-reload
+deb-systemd-invoke --user daemon-reload
+deb-systemd-invoke --user stop antec-flux-temp.service
+systemctl --no-reload enable antec-flux-temp.service
+deb-systemd-invoke restart antec-flux-temp.service
+deb-systemd-invoke stop antec-flux-temp.service
+deb-systemd-invoke --user stop antec-flux-temp.service
+systemctl --no-reload disable antec-flux-temp.service
+systemctl daemon-reload
+deb-systemd-invoke --user daemon-reload
+deb-systemd-invoke stop antec-flux-temp.service
+systemctl --no-reload disable antec-flux-temp.service
 ACTIONS
-    rm "$HOOK_LOG"
-fi
+rm "$HOOK_LOG"
 check_remove
 if [ -n "$old" ]; then
     previous=$(dpkg-deb -f "$old" Version)
@@ -95,6 +163,23 @@ if [ -n "$old" ]; then
     installed "$previous"
     stage --install "$new"
     check_install
+    if dpkg --compare-versions "$previous" lt 1.2.0; then
+        # Downgrades must not leave the pre-login service selected. No
+        # service or device operations are allowed outside the staged root.
+        boot=$root/etc/systemd/system/multi-user.target.wants/$p.service
+        mkdir -p "$(dirname "$boot")"
+        ln -s "/usr/lib/systemd/system/$p.service" "$boot"
+        touch "$config/system-mode"
+        echo 'gpu = "none"' > "$config/config.toml"
+        stage --install "$old"
+        installed "$previous"
+        test ! -e "$config/system-mode"
+        test ! -L "$boot"
+        grep -Fxq 'gpu = "none"' "$config/config.toml"
+        test ! -e "$HOOK_LOG"
+        stage --install "$new"
+        check_install
+    fi
     check_remove
 fi
 test ! -e "$HOOK_LOG"

@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.2.0
+
+### Sensors & Diagnostics
+
+- List sensor IDs and readings with `--list-sensors`. Use `--doctor` to
+  check the panel, USB permissions, sensor selection and service status.
+  Both commands accept `--json` and leave the display running.
+- Choose CPU and GPU channels and a sampling interval with `--configure`.
+  Settings live in TOML. `--reset-config` restores the defaults for the
+  selected configuration. Existing `ANTEC_GPU` overrides take priority in user mode.
+- Pin a particular hwmon channel or choose an NVIDIA card by UUID. The
+  service rescans sensors and resets NVML after detecting resume.
+- Desktop login remains the default. To start at boot before login, run
+  `sudo antec-flux-temp --service-mode system`. The system service runs as
+  a dedicated unprivileged account and has its own configuration. Switch
+  back with `sudo antec-flux-temp --service-mode user`.
+
+### Install or upgrade on amd64
+
+Use the matching package and checksum in an empty directory. If you have
+a standalone script or manually enabled unit, follow the
+[migration steps](https://github.com/drozdo81-dev/antec-flux-temp/blob/main/README.md#migration)
+first. Stop if checksum verification fails.
+
+```sh
+sha256sum -c SHA256SUMS &&
+  sudo apt install ./antec-flux-temp_1.2.0-1_amd64.deb
+```
+
+Reboot once after a first install, then log in. Run `antec-flux-temp --doctor`
+to check the default setup. For system settings, add `--system` to
+`--doctor`, `--configure` or `--reset-config`. Changing system settings
+requires administrator privileges.
+
+The 1.1.2 reference setup used a FLUX Pro Noctua Edition (USB `2022:0522`,
+revision `0006`), AMD Ryzen and NVIDIA on Kubuntu. Intel CPU and GPU, AMD
+Radeon, multi-GPU and CPU-only configurations have simulation coverage only.
+
 ## 1.1.2
 
 ### Changes

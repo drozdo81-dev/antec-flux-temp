@@ -1,10 +1,10 @@
 Package: antec-flux-temp
-Version: 1.1.2-1
+Version: 1.2.0-1
 Architecture: amd64
 Homepage: https://github.com/drozdo81-dev/antec-flux-temp
 Section: utils
 Priority: optional
 Maintainer: Antec Flux Temp contributors <drozdo81-dev@users.noreply.github.com>
-Depends: python3, libusb-1.0-0, systemd (>= 250), udev, init-system-helpers (>= 1.66)
+Depends: python3, python3 (>= 3.11) | python3-tomli, libusb-1.0-0, systemd (>= 250), udev, init-system-helpers (>= 1.66)
 Description: Antec FLUX Pro CPU and GPU temperature display
- User service for USB 2022:0522 revision 0006, Linux hwmon and optional NVIDIA NVML.
+ User or system service for USB 2022:0522 revision 0006, Linux hwmon and optional NVIDIA NVML.

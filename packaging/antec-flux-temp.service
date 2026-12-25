@@ -1,8 +1,9 @@
 [Unit]
 Description=Antec FLUX Pro CPU and GPU display
 PartOf=graphical-session.target
+ConditionPathExists=!/etc/antec-flux-temp/system-mode
 [Service]
-ExecStart=/usr/bin/python3 -I /usr/bin/antec-flux-temp
+ExecStart=/usr/bin/antec-flux-temp
 Restart=on-failure
 RestartSec=8
 RestartPreventExitStatus=2

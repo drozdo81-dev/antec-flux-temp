@@ -1,9 +1,23 @@
 #!/bin/sh
 set -eu
-# Let the next graphical login start new installations after udev grants access.
-if [ "$1" = configure ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
-    deb-systemd-invoke --user daemon-reload || true
-    if [ -n "${2:-}" ]; then
-        deb-systemd-invoke --user restart antec-flux-temp.service || true
-    fi
+[ "$1" = configure ] && [ -z "${DPKG_ROOT:-}" ] || exit 0
+systemd-sysusers /usr/lib/sysusers.d/antec-flux-temp.conf
+[ -d /run/systemd/system ] || exit 0
+# Apply the new rules to this panel only, including upgrades with no reboot.
+# A missing udev daemon must not block installation in a minimal environment.
+udevadm control --reload-rules || true
+udevadm trigger --settle --action=change --subsystem-match=usb \
+    --attr-match=idVendor=2022 --attr-match=idProduct=0522 \
+    --attr-match=bcdDevice=0006 || true
+unit=antec-flux-temp.service
+systemctl daemon-reload || true
+deb-systemd-invoke --user daemon-reload || true
+if [ -e /etc/antec-flux-temp/system-mode ]; then
+    # Reinstall after removal also restores the boot dependency.
+    deb-systemd-invoke --user stop "$unit" || true
+    systemctl --no-reload enable "$unit" || true
+    deb-systemd-invoke restart "$unit" || true
+elif [ -n "${2:-}" ]; then
+    # A fresh user install waits for the next desktop login.
+    deb-systemd-invoke --user restart "$unit" || true
 fi

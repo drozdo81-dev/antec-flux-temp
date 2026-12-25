@@ -8,9 +8,22 @@ from unittest.mock import Mock, call, patch
 from src import antec_flux_temp as panel
 
 
-class CommandLine(unittest.TestCase):
+class IsolatedConfig(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(panel.os.environ, XDG_CONFIG_HOME=tmp.name, ANTEC_GPU="auto")
+        scope = patch.object(panel, "SYSTEM_DIR", Path(tmp.name) / "system")
+        scope.start()
+        self.addCleanup(scope.stop)
+        env.start()
+        self.addCleanup(env.stop)
+
+
+class CommandLine(IsolatedConfig):
     def assert_cli(self, args, status, message, gpu="auto"):
-        with patch.multiple(panel, GPU=gpu, start=Mock(), display=Mock(),
+        with patch.dict(panel.os.environ, ANTEC_GPU=gpu), \
+             patch.multiple(panel, start=Mock(), display=Mock(),
                             cpu=Mock(), gpu=Mock()), \
              patch("sys.stdout", new_callable=StringIO) as out, \
              patch("sys.stderr", new_callable=StringIO) as err:
@@ -51,7 +64,7 @@ class CommandLine(unittest.TestCase):
             self.assertIn("no access", err.getvalue())
 
 
-class DisplayTest(unittest.TestCase):
+class DisplayTest(IsolatedConfig):
     def test_known_frame(self):
         self.assertEqual(panel.frame(24000, 16000),
                          bytes.fromhex("55 aa 01 01 06 02 04 00 01 06 00 14"))
@@ -72,11 +85,20 @@ class DisplayTest(unittest.TestCase):
         self.assertEqual(errors.getvalue().count("CPU exceeds"), 1)
 
     def test_refresh(self):
+        clock = Mock(return_value=100.0)
+
+        def advance(duration):
+            clock.return_value += duration
+            if clock.return_value >= 102:
+                raise KeyboardInterrupt
+
         with patch.multiple(panel, connect=Mock(return_value=1),
                             cpu=Mock(return_value=31000), gpu=Mock(return_value=42000),
                             release=Mock(), close=Mock()), \
              patch.object(panel, "write") as send, \
-             patch.object(panel.time, "sleep", side_effect=[None]*3+[KeyboardInterrupt]) as nap:
+             patch.object(panel.time, "monotonic", clock), \
+             patch.object(panel, "suspended_time", return_value=0), \
+             patch.object(panel.time, "sleep", side_effect=advance) as nap:
             panel.display(False)
         self.assertEqual(send.call_count, 5)
         self.assertEqual(nap.call_args_list, [call(0.5)] * 4)

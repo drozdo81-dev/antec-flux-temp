@@ -5,29 +5,34 @@
 Search [existing issues](https://github.com/drozdo81-dev/antec-flux-temp/issues)
 first. A useful report includes the case edition, OS and kernel versions,
 CPU and GPU models, graphics driver, steps to reproduce, and the expected and
-observed readings. Include whether the problem follows login, suspend or a GPU change.
+observed readings. State which service mode you use and whether the problem
+follows boot, login, suspend or a GPU change.
 
-Collect only the relevant output as your desktop user:
+Collect the relevant output before restarting the service. In user mode, run
 
 ```sh
 antec-flux-temp --version
-antec-flux-temp --check
-lsusb -d 2022:0522
-systemctl --user is-active antec-flux-temp.service
+antec-flux-temp --doctor
+antec-flux-temp --list-sensors
 journalctl --user -u antec-flux-temp.service -b -n 20 --no-pager
 ```
 
-Report any `ANTEC_GPU` override separately. Remove usernames, hostnames,
-serial numbers and unrelated log entries before posting. For a sensor
+In system mode, run `sudo -u antec-flux-temp antec-flux-temp --doctor --system`
+and `sudo journalctl -u antec-flux-temp.service -b -n 20 --no-pager`.
+For machine-readable reports, both diagnostic commands support `--json`.
+
+Include any `ANTEC_GPU` override separately. Review text and JSON before
+posting. Remove usernames, hostnames, file paths containing personal data,
+GPU UUIDs, serial numbers and unrelated log entries. For a sensor
 discrepancy, include the driver name, channel labels and readings from the
 same time. A [hardware report](https://github.com/drozdo81-dev/antec-flux-temp/issues/new)
 is especially useful for configurations currently marked as simulated.
 
 ## Build and test
 
-On Kubuntu amd64, install the build and test dependencies. The Python
-module loads libusb during import. NVML and a physical panel are optional
-for the unit tests.
+On Kubuntu amd64, install the build and test dependencies. Use Python 3.11
+or newer, or install `python3-tomli` for Python 3.8–3.10. The unit
+tests use libusb. NVML and a physical panel are optional.
 
 ```sh
 sudo apt install git python3 dpkg coreutils libusb-1.0-0 systemd udev init-system-helpers
@@ -54,6 +59,24 @@ Use only trusted packages. It does not test a real desktop login.
 
 To install your own build, follow the [installation instructions](README.md#install)
 from `dist/`. Use the actual filename if the version differs.
+
+## Hardware checks
+
+Record the package version, service mode, drivers and sensor IDs for each
+test. Separate results obtained on a physical case from simulated inputs
+and tests in a VM. These checks change the service on the whole machine,
+so use a test installation and save any existing configurations first.
+
+1. With the default user service, verify the panel after desktop login.
+   Compare `--check` and both displayed readings with the driver outputs.
+2. Select a channel reported by `--list-sensors`, restart the service and
+   check the selected source. Try `--reset-config` and restart again.
+3. Switch to [system mode](README.md#system-mode). Verify the system
+   service runs as `antec-flux-temp` and the user service is inactive.
+   Reboot and check the display before login, after login and after logout.
+4. Suspend and resume. Check for fresh readings, flicker and journal
+   errors. Repeat after returning to user mode. Record the time to recover.
+5. Confirm the original service mode and settings are restored after testing.
 
 ## Submit changes
 
