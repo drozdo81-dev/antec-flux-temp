@@ -10,29 +10,78 @@ def bind(lib, name, result, *args):
     f.argtypes, f.restype = args, result
     return f
 
-nv = c.CDLL("libnvidia-ml.so.1")
-init = bind(nv, "nvmlInit_v2", I)
-get_gpu = bind(nv, "nvmlDeviceGetHandleByIndex_v2", I, U, c.POINTER(P))
-get_temp = bind(nv, "nvmlDeviceGetTemperature", I, P, U, c.POINTER(U))
+try:
+    nv = c.CDLL("libnvidia-ml.so.1")
+    init = bind(nv, "nvmlInit_v2", I)
+    get_gpu = bind(nv, "nvmlDeviceGetHandleByIndex_v2", I, U, c.POINTER(P))
+    get_temp = bind(nv, "nvmlDeviceGetTemperature", I, P, U, c.POINTER(U))
+except (OSError, AttributeError):
+    nv = None
 ready = False
 
-def gpu():
+def nvidia():
     global ready
+    if nv is None:
+        return
     if not ready:
         ready = init() == 0
     h, t = P(), U()
     if ready and not get_gpu(0, c.byref(h)) and not get_temp(h, 0, c.byref(t)):
         return t.value * 1000
 
-def cpu():
-    for dev in Path("/sys/class/hwmon").glob("hwmon*"):
-        try:
-            if (dev/"name").read_text().strip() == "k10temp":
-                for label in dev.glob("temp*_label"):
-                    if label.read_text().strip() == "Tctl":
-                        return int(label.with_name(label.name.replace("label","input")).read_text())
-        except (OSError, ValueError):
+HWMON = Path("/sys/class/hwmon")
+
+
+def read(path):
+    try:
+        return path.read_text().strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def sensors(names):
+    for dev in sorted(HWMON.glob("hwmon*")):
+        driver = read(dev / "name")
+        if driver not in names:
             continue
+        for path in sorted(dev.glob("temp*_input")):
+            try:
+                value = int(read(path))
+            except ValueError:
+                continue
+            if 0 <= value <= 125000:
+                label = read(path.with_name(path.name.replace("_input", "_label")))
+                yield driver, path.name, label.lower(), value
+
+
+def cpu():
+    packages, cores = [], []
+    for driver, _, label, value in sensors({"k10temp", "coretemp"}):
+        if driver == "k10temp" and label == "tctl":
+            packages.append(value)
+        elif driver == "coretemp" and label.startswith("package id "):
+            packages.append(value)
+        elif label.startswith("core ") or label == "tdie":
+            cores.append(value)
+    return max(packages or cores, default=None)
+
+
+def gpu():
+    value = nvidia()
+    if value is not None and 0 <= value <= 125000:
+        return value
+    readings = []
+    for driver, path, label, value in sensors({"amdgpu", "xe", "i915"}):
+        if driver == "amdgpu":
+            if label == "edge" or (not label and path == "temp1_input"):
+                readings.append(value)
+        elif label in {"gpu", "package"} or (
+            not label and (path == "temp1_input" or
+                           (driver == "xe" and path == "temp2_input"))
+        ):
+            readings.append(value)
+    return max(readings, default=None)
+
 
 def digits(t):
     if t is None or not 0 <= t <= 125000:

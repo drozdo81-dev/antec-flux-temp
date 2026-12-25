@@ -2,16 +2,28 @@
 
 > This is an independent, community-developed open-source project. It is not affiliated with, endorsed by, or sponsored by Antec, Inc. All trademarks belong to their respective owners.
 
-A small, unofficial user service that shows AMD CPU and NVIDIA GPU temperatures
-on the case display. Tested on Kubuntu amd64 with the FLUX Pro Noctua Edition.
-No fan or pump control.
+An unofficial Linux service for the Antec FLUX Pro temperature display.
+It does not control fans or pumps.
 
-## Hardware requirements
+## Compatibility and test status (1.1.0)
 
-- One USB panel with ID 2022:0522, revision 0006, interrupt OUT endpoint 03.
-- AMD k10temp with the Tctl sensor and an NVIDIA driver providing NVML (GPU 0).
-- A local graphical session with systemd, udev and logind. AMD Radeon and Intel GPUs are not supported. Other panels and
-  GPU vendors have not been tested.
+Requires USB 2022:0522 revision 0006, interrupt OUT endpoint 03 and a local
+graphical session with systemd, udev and logind. Tested on Kubuntu amd64
+with the FLUX Pro Noctua Edition.
+
+| Device | Temperature source | Validation |
+| --- | --- | --- |
+| AMD Ryzen | k10temp Tctl | Hardware tested |
+| NVIDIA | NVML, GPU 0 | Hardware tested |
+| Intel CPU | coretemp package or hottest core | Simulated only, hardware untested |
+| Radeon | amdgpu edge or unlabeled temp1 | Simulated only, hardware untested |
+| Intel GPU | xe or i915 hwmon when exposed | Simulated only, hardware untested |
+| CPU only | GPU field unavailable | Simulated only, hardware untested |
+
+NVML is optional. A usable NVIDIA reading takes priority, otherwise the
+highest eligible GPU reading is shown. Integrated graphics work only if
+the driver exposes a supported sensor. Missing readings use the panel's
+unavailable code. VRAM is not used as a substitute for GPU temperature.
 
 The service samples every two seconds and sends each reading four times to
 keep the display lit. It retries USB access after disconnects. Temperatures
@@ -19,12 +31,12 @@ above 99.9 °C up to 125 °C are capped at 99.9 on the display.
 
 ## Build and install
 
-Run these commands from the repository root on Kubuntu with the NVIDIA driver installed.
+Download the amd64 .deb from GitHub Releases and run the apt command below from its directory (omit dist/). To build from source instead, run all three commands from the repository root.
 
 ```sh
 python3 -m unittest discover -s tests -v
 ./build.sh
-sudo apt install ./dist/antec-flux-temp_1.0.0-2_amd64.deb
+sudo apt install ./dist/antec-flux-temp_1.1.0-1_amd64.deb
 ```
 
 Enable autostart for your account after installation. Reboot once to apply

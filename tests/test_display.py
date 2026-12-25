@@ -31,3 +31,57 @@ class DisplayTest(unittest.TestCase):
         for call in send.call_args_list[:4]:
             self.assertEqual(call.args, (1, panel.frame(31000, 42000)))
         self.assertEqual(send.call_args.args, (1, panel.frame(None, None)))
+
+
+class Sensors(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for key, value in (("nv", None), ("HWMON", self.root)):
+            swap = patch.object(panel, key, value)
+            swap.start()
+            self.addCleanup(swap.stop)
+
+    def device(self, driver, **channels):
+        dev = self.root / ("hwmon" + str(len(list(self.root.iterdir()))))
+        dev.mkdir()
+        (dev / "name").write_text(driver)
+        for key, value in channels.items():
+            (dev / key).write_text(str(value))
+
+    def test_intel_cpu(self):
+        self.device("coretemp", temp1_label="Package id 0", temp1_input=49000,
+                    temp2_label="Core 0", temp2_input=51000)
+        self.assertEqual(panel.cpu(), 49000)
+
+    def test_core_fallback(self):
+        self.device("coretemp", temp1_label="Core 0", temp1_input=44500)
+        self.assertEqual(panel.cpu(), 44500)
+
+    def test_radeon(self):
+        self.device("amdgpu", temp1_label="edge", temp1_input=44000,
+                    temp2_label="junction", temp2_input=77000)
+        self.assertEqual(panel.gpu(), 44000)
+
+    def test_xe(self):
+        self.device("xe", temp2_input=47000, temp3_input=78000)
+        self.assertEqual(panel.gpu(), 47000)
+
+    def test_i915(self):
+        self.device("i915", temp1_input=41000)
+        self.assertEqual(panel.gpu(), 41000)
+
+    def test_no_gpu(self):
+        self.device("k10temp", temp1_label="Tctl", temp1_input=38800)
+        self.device("xe", temp3_input=58000)
+        self.device("amdgpu", temp1_input="bad")
+        self.assertEqual(panel.cpu(), 38800)
+        self.assertIsNone(panel.gpu())
+
+    def test_nvidia_priority(self):
+        self.device("amdgpu", temp1_input=39000)
+        with patch.object(panel, "nvidia", return_value=42000):
+            self.assertEqual(panel.gpu(), 42000)
