@@ -16,8 +16,19 @@ twice per second to keep it lit. It leaves fan and pump control to your existing
 
 ## Will it work on my PC?
 
-The `.deb` targets Kubuntu 24.04 or newer on amd64 with a local graphical session,
-systemd, udev and logind. The hardware test system runs Kubuntu 26.04.
+The `.deb` is built for **amd64** and may work on Debian, Ubuntu and
+their derivatives if they meet the requirements below. KDE Plasma is optional.
+
+- **Hardware tested** on Kubuntu 26.04.
+- **Automated tests** run on Ubuntu 24.04 and cover the code, package build,
+  installation, upgrade and removal. Other distributions have not been
+  tested with the physical display.
+
+You need Python 3, `libusb-1.0-0`, systemd 250 or newer, udev, logind and
+`init-system-helpers` 1.66 or newer. For automatic startup, your local
+desktop session must activate `graphical-session.target`. After logging in,
+run `systemctl --user is-active graphical-session.target` and look for `active`.
+
 Connect the case display to an internal USB header. With `usbutils` installed, run
 `lsusb -d 2022:0522`. The service expects exactly one matching panel, revision
 `0006`, with interrupt OUT endpoint `03` on interface 0.
