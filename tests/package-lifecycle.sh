@@ -19,7 +19,7 @@ mkdir -p "$db/info" "$tmp/bin"
 export HOME="$tmp/home"
 mkdir "$HOME"
 # Import just the installed dependency metadata. No changes to the host DB.
-for dep in python3 libusb-1.0-0 systemd udev init-system-helpers; do
+for dep in python3 libusb-1.0-0 systemd udev init-system-helpers ${TEST_NVML_PROVIDER:+"$TEST_NVML_PROVIDER"}; do
     name=$(dpkg-query -W -f='${binary:Package}' "$dep")
     dpkg-query -s "$dep" >> "$db/status"
     echo >> "$db/status"

@@ -1,5 +1,6 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -I
 """Antec FLUX Pro 2022:0522 rev. 0006. Read temperatures only."""
+import argparse
 import ctypes as c
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import signal
 import sys
 import time
 
+VERSION = "1.1.2"
 P, I, U = c.c_void_p, c.c_int, c.c_uint
 HWMON = Path("/sys/class/hwmon")
 USB_SYS = Path("/sys/bus/usb/devices")
@@ -30,6 +32,8 @@ except (OSError, AttributeError):
     nv = None
 
 ready = False
+nv_retry_at = 0
+nv_delay = 2
 gpu_source = None
 
 
@@ -41,9 +45,22 @@ def reset_nvml():
 
 
 def nvidia():
-    global ready, gpu_source
-    if nv is None:
+    global nv_retry_at, nv_delay
+    if nv is None or time.monotonic() < nv_retry_at:
         return None
+    value = nvidia_sample()
+    if value is None:
+        # A stale session needs resetting, but a missing GPU can stay absent.
+        reset_nvml()
+        nv_retry_at = time.monotonic() + nv_delay
+        nv_delay = min(60, nv_delay * 2)
+    else:
+        nv_retry_at, nv_delay = 0, 2
+    return value
+
+
+def nvidia_sample():
+    global ready, gpu_source
     if not ready:
         ready = init() == 0
     if not ready:
@@ -57,8 +74,6 @@ def nvidia():
             if not get_temp(handle, 0, c.byref(temp)) and temp.value <= 125:
                 gpu_source = f"nvidia:{index}"
                 return temp.value * 1000
-    # A reset or suspend can leave the driver session stale.
-    reset_nvml()
     return None
 
 
@@ -71,7 +86,7 @@ def read(path):
 
 def channel_kind(driver, name, label):
     if driver == "k10temp":
-        return {"tctl": "cpu", "tdie": "fallback"}.get(label)
+        return {"tdie": "cpu", "tctl": "fallback"}.get(label)
     if driver == "coretemp":
         if label.startswith("package id "):
             return "cpu"
@@ -133,7 +148,10 @@ def hottest(kind):
             try:
                 value = int(read(path))
             except ValueError:
-                stale = True
+                # Suspended devices can keep their paths but return no reading.
+                # Retry that channel next sample, without rescanning all devices.
+                if not path.exists():
+                    stale = True
                 continue
             if 0 <= value <= 125000 and (best[0] is None or value > best[0]):
                 best = value, f"{driver}:{path.parent.name}/{path.name}"
@@ -185,9 +203,15 @@ release = bind(usb, "libusb_release_interface", I, P, I)
 close = bind(usb, "libusb_close", None, P)
 
 
+class MissingPanel(OSError):
+    """No matching display is currently attached."""
+
+
 def address():
     matches = [p.parent for p in USB_SYS.glob("*/idVendor")
                if read(p) == "2022" and read(p.parent / "idProduct") == "0522"]
+    if not matches:
+        raise MissingPanel("Display is not connected")
     if len(matches) != 1:
         raise OSError("Expected one display")
     dev = matches[0]
@@ -267,7 +291,9 @@ def display(once):
         except OSError as err:
             if once:
                 raise
+            limit = 30.0 if isinstance(err, MissingPanel) else 3.0
             if str(err) != problem:
+                delay = min(delay, limit)
                 problem = str(err)
                 print(f"Display: {problem}. Retrying.", flush=True)
         except (KeyboardInterrupt, SystemExit):
@@ -282,7 +308,7 @@ def display(once):
                 release(h, 0)
                 close(h)
         time.sleep(delay)
-        delay = min(3.0, delay * 2)
+        delay = min(limit, delay * 2)
 
 
 def valid_gpu(choice):
@@ -292,7 +318,7 @@ def valid_gpu(choice):
         return choice[7:].isascii() and choice[7:].isdigit() and len(choice) <= 12
     if choice.startswith("pci:"):
         import re
-        return bool(re.fullmatch(r"pci:[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]", choice))
+        return bool(re.fullmatch(r"pci:[0-9a-f]{4,8}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]", choice))
     return False
 
 
@@ -300,11 +326,23 @@ def stop(*args):
     raise SystemExit
 
 
-def run():
+def run(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="antec-flux-temp", allow_abbrev=False,
+        description="Show CPU and GPU temperatures on an Antec FLUX Pro display.",
+        epilog="Without options, update continuously. Set ANTEC_GPU to auto, "
+               "none, nvidia:N or pci:DDDD:BB:SS.F.")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true",
+                      help="print sensor values and frame bytes without accessing USB")
+    mode.add_argument("--once", action="store_true",
+                      help="send a single frame to the panel and exit")
+    args = parser.parse_args(argv)
     if not valid_gpu(GPU):
-        raise SystemExit("Invalid ANTEC_GPU (auto, none, nvidia:N, pci:DDDD:BB:SS.F)")
+        parser.error("invalid ANTEC_GPU (auto, none, nvidia:N, pci:DDDD:BB:SS.F)")
     try:
-        if "--check" in sys.argv:
+        if args.check:
             a, b = cpu(), gpu()
             print(f"CPU={a} m°C GPU={b} m°C source={gpu_source}",
                   frame(a, b).hex(" "))
@@ -313,9 +351,12 @@ def run():
             raise OSError("libusb init")
         try:
             signal.signal(signal.SIGTERM, stop)
-            display("--once" in sys.argv)
+            display(args.once)
         finally:
             finish(None)
+    except OSError as err:
+        print(f"antec-flux-temp: {err}", file=sys.stderr)
+        return 1
     finally:
         reset_nvml()
     return 0

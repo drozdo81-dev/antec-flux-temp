@@ -8,6 +8,49 @@ from unittest.mock import Mock, call, patch
 from src import antec_flux_temp as panel
 
 
+class CommandLine(unittest.TestCase):
+    def assert_cli(self, args, status, message, gpu="auto"):
+        with patch.multiple(panel, GPU=gpu, start=Mock(), display=Mock(),
+                            cpu=Mock(), gpu=Mock()), \
+             patch("sys.stdout", new_callable=StringIO) as out, \
+             patch("sys.stderr", new_callable=StringIO) as err:
+            with self.assertRaises(SystemExit) as exc:
+                panel.run(args)
+            self.assertEqual(exc.exception.code, status)
+            self.assertIn(message, (out if status == 0 else err).getvalue())
+            for fn in (panel.start, panel.display, panel.cpu, panel.gpu):
+                fn.assert_not_called()
+
+    def test_usage(self):
+        for option in ("--help", "-h"):
+            self.assert_cli([option], 0, "--check")
+
+    def test_version(self):
+        self.assert_cli(["--version"], 0, f"antec-flux-temp {panel.VERSION}")
+
+    def test_reject_unknown_and_abbreviated_options(self):
+        for option in ("--chek", "--che", "--onc", "--bad", "file"):
+            self.assert_cli([option], 2, option)
+
+    def test_conflicting_modes(self):
+        self.assert_cli(["--check", "--once"], 2, "--once")
+
+    def test_bad_config(self):
+        for args in ([], ["--check"], ["--once"]):
+            self.assert_cli(args, 2, "ANTEC_GPU", "invalid")
+
+    def test_usb_error_during_once(self):
+        with patch.multiple(panel, GPU="auto", start=Mock(return_value=0),
+                            connect=Mock(side_effect=PermissionError("no access")),
+                            finish=Mock()), \
+             patch.object(panel.signal, "signal"), \
+             patch("sys.stderr", new_callable=StringIO) as err:
+            self.assertEqual(panel.run(["--once"]), 1)
+            panel.finish.assert_called_once_with(None)
+            panel.connect.assert_called_once()
+            self.assertIn("no access", err.getvalue())
+
+
 class DisplayTest(unittest.TestCase):
     def test_known_frame(self):
         self.assertEqual(panel.frame(24000, 16000),
@@ -62,6 +105,14 @@ class DisplayTest(unittest.TestCase):
             self.assertEqual(panel.release.call_args_list, [call(1, 0), call(2, 0)])
             self.assertEqual(panel.close.call_args_list, [call(1), call(2)])
 
+    def test_absent_display_backoff(self):
+        failures = [panel.MissingPanel("absent")] * 10
+        with patch.object(panel, "connect", side_effect=failures + [KeyboardInterrupt]), \
+             patch.object(panel.time, "sleep") as nap:
+            panel.display(False)
+            self.assertEqual(nap.call_args_list, [call(delay) for delay in
+                             (0.25, 0.5, 1, 2, 4, 8, 16, 30, 30, 30)])
+
     def test_no_readings_returns_error_without_usb(self):
         with patch.multiple(panel, GPU="auto", cpu=Mock(return_value=None),
                             gpu=Mock(return_value=None), start=Mock()), \
@@ -95,6 +146,12 @@ class USB(unittest.TestCase):
         access = patch.object(panel.os, "access", return_value=True)
         self.access = access.start()
         self.addCleanup(access.stop)
+
+    def test_unplugged(self):
+        (self.dev / "idVendor").unlink()
+        with self.assertRaises(panel.MissingPanel):
+            panel.connect()
+        panel.opening.assert_not_called()
 
     def test_permissions(self):
         self.access.return_value = False
@@ -150,6 +207,22 @@ class Sensors(unittest.TestCase):
         for key, value in channels.items():
             (dev / key).write_text(str(value))
         return dev
+
+    def test_prefer_tdie(self):
+        dev = self.device("k10temp", temp1_label="Tctl", temp1_input=61000,
+                          temp2_label="Tdie", temp2_input=41000)
+        self.assertEqual(panel.cpu(), 41000)
+        (dev / "temp2_input").write_text("unavailable")
+        self.assertEqual(panel.cpu(), 61000)
+
+    def test_sleeping_gpu_recovery_without_full_rescan(self):
+        dev = self.device("amdgpu", temp1_label="edge", temp1_input="")
+        with patch.object(panel, "discover", wraps=panel.discover) as scan:
+            for _ in range(5):
+                self.assertIsNone(panel.gpu())
+            (dev / "temp1_input").write_text("40000")
+            self.assertEqual(panel.gpu(), 40000)
+            self.assertEqual(scan.call_count, 1)
 
     def test_intel_cpu(self):
         self.device("coretemp", temp1_label="Package id 0", temp1_input=49000,
@@ -227,9 +300,11 @@ class Sensors(unittest.TestCase):
         self.assertIsNone(panel.gpu())
 
     def test_choice_validation(self):
-        for valid in ("auto", "nvidia:0", "pci:0000:03:00.0", "none"):
+        for valid in ("auto", "nvidia:0", "pci:0000:03:00.0", "none",
+                      "pci:10000:04:00.0"):
             self.assertTrue(panel.valid_gpu(valid))
-        for invalid in ("", "nvidia:-1", "pci:../../", "pci:0020:00:20.8"):
+        for invalid in ("", "nvidia:-1", "pci:../../", "pci:0020:00:20.8",
+                        "pci:ff:00:01.0", "pci:0000:41:20.0"):
             self.assertFalse(panel.valid_gpu(invalid))
 
 
@@ -249,11 +324,27 @@ class NVML(unittest.TestCase):
 
         swap = patch.multiple(panel, create=True, nv=object(), ready=False, GPU="auto",
                               init=Mock(return_value=0), shutdown=Mock(), gpu_source=None,
+                              nv_delay=2, nv_retry_at=0,
                               get_count=Mock(side_effect=count),
                               get_gpu=Mock(side_effect=handle),
                               get_temp=Mock(side_effect=temperature))
         swap.start()
         self.addCleanup(swap.stop)
+
+        clock = patch.object(panel.time, "monotonic", return_value=100)
+        self.clock = clock.start()
+        self.addCleanup(clock.stop)
+
+    def test_unavailable_card_backoff(self):
+        panel.GPU = "nvidia:2"
+        for attempt, wait in enumerate((2, 4, 8, 16, 32, 60, 60), 1):
+            self.assertIsNone(panel.gpu())
+            self.clock.return_value += wait - 1
+            self.assertIsNone(panel.gpu())
+            self.assertEqual(panel.init.call_count, attempt)
+            self.assertEqual(panel.shutdown.call_count, attempt)
+            self.clock.return_value += 1
+        panel.get_gpu.assert_not_called()
 
     def test_second_card(self):
         self.assertEqual(panel.gpu(), 42000)
@@ -269,8 +360,11 @@ class NVML(unittest.TestCase):
         self.assertFalse(panel.ready)
         panel.shutdown.assert_called_once()
         panel.get_count.side_effect = lambda ptr: setattr(ptr._obj, "value", 2) or 0
+        self.assertIsNone(panel.gpu())
+        self.clock.return_value += 2
         self.assertEqual(panel.gpu(), 42000)
         self.assertEqual(panel.init.call_count, 2)
+        self.assertEqual(panel.nv_delay, 2)
 
     def test_init_failure(self):
         panel.init.return_value = 9

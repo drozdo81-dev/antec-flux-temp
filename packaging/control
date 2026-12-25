@@ -1,6 +1,7 @@
 Package: antec-flux-temp
-Version: 1.1.1-1
+Version: 1.1.2-1
 Architecture: amd64
+Homepage: https://github.com/drozdo81-dev/antec-flux-temp
 Section: utils
 Priority: optional
 Maintainer: Antec Flux Temp contributors <drozdo81-dev@users.noreply.github.com>

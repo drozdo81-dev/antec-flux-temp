@@ -5,11 +5,49 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libusb-1.0-0 udev
       - run: python3 -m unittest discover -s tests -v
-      - run: ./build.sh
-      - run: dpkg-deb --contents dist/*.deb
-      - run: ./tests/package-lifecycle.sh dist/*.deb
+      - run: |
+          ./build.sh
+          dpkg-deb --contents dist/*.deb
+          (cd dist && sha256sum -c SHA256SUMS)
+      - name: Check clean install and migration from the pinned 1.1.1 release
+        run: |
+          curl -fsSL --retry 3 https://github.com/drozdo81-dev/antec-flux-temp/releases/download/v1.1.1/antec-flux-temp_1.1.1-1_amd64.deb -o old.deb
+          echo 'cee7573189cf0ac68362bc16258fcb2b4c0273c9a74ae89608dfccf9161eee9a  old.deb' | sha256sum -c -
+          ./tests/package-lifecycle.sh dist/*.deb old.deb
+      - name: Upgrade active user service in disposable hosted VM
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'drozdo81-dev/antec-flux-temp'
+        run: |
+          set -euo pipefail
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$(id -u).service"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          unit=antec-flux-temp.service
+          # Hosted VMs may have no USB root hub. Clear only the old USB presence
+          # condition so the actual old daemon can run its reconnect loop.
+          mkdir -p "$XDG_RUNTIME_DIR/systemd/user/$unit.d"
+          printf '[Unit]\nConditionPathExistsGlob=\n' > "$XDG_RUNTIME_DIR/systemd/user/$unit.d/vm.conf"
+          sudo dpkg -i old.deb
+          systemctl --user daemon-reload
+          systemctl --user start "$unit"
+          pid() { systemctl --user show "$unit" -p MainPID --value; }
+          old=$(pid)
+          test "$old" -gt 0
+          sudo dpkg -i dist/*.deb
+          sleep 2
+          systemctl --user is-active "$unit"
+          test "$(pid)" -gt 0
+          test "$(pid)" != "$old"
+          antec-flux-temp --version
+          sudo dpkg --purge antec-flux-temp
+          test ! -e /usr/bin/antec-flux-temp
+          if systemctl --user is-active --quiet "$unit"; then exit 1; fi

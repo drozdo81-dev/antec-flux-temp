@@ -21,5 +21,13 @@ install -Dm644 README.md "$root/usr/share/doc/$p/README.md"
 install -Dm644 LICENSE "$root/usr/share/doc/$p/copyright"
 ln -s copyright "$root/usr/share/doc/$p/LICENSE"
 install -Dm644 docs/sensors.md "$root/usr/share/doc/$p/docs/sensors.md"
-export SOURCE_DATE_EPOCH=1798156800
-dpkg-deb --root-owner-group --build "$root" dist/
+for doc in CHANGELOG.md CONTRIBUTING.md; do
+    install -Dm644 "$doc" "$root/usr/share/doc/$p/$doc"
+done
+printf 'Installed-Size: %s\n' "$(du --apparent-size -sk "$root/usr" | cut -f1)" >> "$root/DEBIAN/control"
+# Fixed release epoch, also reproducible from a source archive without .git.
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1798156800}"
+version=$(awk '/^Version:/ {print $2}' packaging/control)
+file="${p}_${version}_amd64.deb"
+dpkg-deb --root-owner-group -Zxz -z6 --threads-max=1 --build "$root" "dist/$file"
+(cd dist && sha256sum "$file" > SHA256SUMS)

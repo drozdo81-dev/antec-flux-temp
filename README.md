@@ -1,96 +1,109 @@
 # Antec FLUX Pro temperature display for Linux
 
+[![Tests and package build](https://github.com/drozdo81-dev/antec-flux-temp/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/drozdo81-dev/antec-flux-temp/actions/workflows/test.yml)
+[![Latest release](https://img.shields.io/github/v/release/drozdo81-dev/antec-flux-temp)](https://github.com/drozdo81-dev/antec-flux-temp/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+Show CPU and GPU temperatures on the case display automatically after desktop login.
+A small Python service reads the sensors every two seconds and refreshes the panel
+twice per second to keep it lit. It leaves fan and pump control to your existing setup.
+
 > This is an independent, community-developed open-source project. It is not affiliated with, endorsed by, or sponsored by Antec, Inc. All trademarks belong to their respective owners.
 
-An unofficial Linux service for the Antec FLUX Pro temperature display.
-It does not control fans or pumps.
+[Download the latest release](https://github.com/drozdo81-dev/antec-flux-temp/releases/latest) ·
+[What's new](CHANGELOG.md) · [Choose a GPU](docs/sensors.md#select-a-gpu) · [Contribute](CONTRIBUTING.md)
 
-## Compatibility and test status (1.1.1)
+## Will it work on my PC?
 
-Requires USB 2022:0522 revision 0006, interrupt OUT endpoint 03 and a local
-graphical session with systemd, udev and logind. Tested on Kubuntu amd64
-with the FLUX Pro Noctua Edition.
+The `.deb` targets Kubuntu 24.04 or newer on amd64 with a local graphical session,
+systemd, udev and logind. The hardware test system runs Kubuntu 26.04.
+Connect the case display to an internal USB header. With `usbutils` installed, run
+`lsusb -d 2022:0522`. The service expects exactly one matching panel, revision
+`0006`, with interrupt OUT endpoint `03` on interface 0.
 
-| Device | Temperature source | Validation |
+| Component | Reading | Validation |
 | --- | --- | --- |
-| AMD Ryzen | k10temp Tctl | Hardware tested |
+| FLUX Pro Noctua Edition | USB panel described above | Hardware tested |
+| AMD Ryzen | `k10temp` Tdie, then Tctl | Tctl hardware tested, Tdie simulated |
 | NVIDIA | NVML, first readable GPU | Hardware tested |
-| Intel CPU | coretemp package or hottest core | Simulated only, hardware untested |
-| Radeon | amdgpu edge or unlabeled temp1 | Simulated only, hardware untested |
-| Intel GPU | xe (including pkg) or i915 hwmon when exposed | Simulated only, hardware untested |
-| CPU only | GPU field unavailable | Simulated only, hardware untested |
+| Intel CPU | `coretemp` package, then hottest core | Simulated only |
+| AMD Radeon | `amdgpu` edge | Simulated only |
+| Intel GPU | `xe` or `i915` when a supported sensor is available | Simulated only |
+| Multiple GPUs or CPU only | Automatic or explicit selection | Simulated only |
 
-See [sensor selection and troubleshooting](docs/sensors.md) for GPU selection and fallback behavior.
+Other case revisions are unverified. Compatibility depends on the panel and
+available driver sensors. **Simulated only** means the code was tested with
+sample inputs and still needs confirmation on that hardware.
 
-NVML is optional. A usable NVIDIA reading takes priority, otherwise the
-highest eligible GPU reading is shown. Integrated graphics work only if
-the driver exposes a supported sensor. Missing readings use the panel's
-unavailable code. VRAM is not used as a substitute for GPU temperature.
+## Install
 
-The service samples every two seconds and sends each reading four times to
-keep the display lit. It retries USB access after disconnects. Temperatures
-above 99.9 °C up to 125 °C are capped at 99.9 on the display.
-
-## Build and install
-
-Use Kubuntu 24.04 or newer on amd64 with a systemd graphical session.
-Before migrating a local script or a previous per-user installation, stop
-and disable the old service **as the account that enabled it**. Skip this
-step for a fresh installation.
+**Coming from a local script or a manually enabled service?** Follow
+[Migration](#migration) first. For a first installation or a normal package
+upgrade, download `antec-flux-temp_1.1.2-1_amd64.deb` and `SHA256SUMS` from
+[the same release](https://github.com/drozdo81-dev/antec-flux-temp/releases/tag/v1.1.2)
+into an empty directory. Open a terminal there and run:
 
 ```sh
-systemctl --user disable --now antec-flux-temp.service
+sha256sum -c SHA256SUMS &&
+  sudo apt install ./antec-flux-temp_1.1.2-1_amd64.deb
 ```
 
-Back up and move any same-named local unit out of
-`~/.config/systemd/user/`. Check for a local USB rule overriding the
-packaged one in `/etc/udev/rules.d/`. Never remove unrelated rules.
+If verification fails, stop and download both files again. The checksum
+checks file integrity. It is not a digital signature.
 
-For a binary installation, download the .deb and SHA256SUMS from the same
-GitHub release, then run in their directory:
-
-```sh
-sha256sum -c SHA256SUMS
-sudo apt install ./antec-flux-temp_1.1.1-1_amd64.deb
-```
-
-Alternatively, build and install from the repository root:
-
-```sh
-python3 -m unittest discover -s tests -v
-./build.sh
-sudo apt install ./dist/antec-flux-temp_1.1.1-1_amd64.deb
-```
-
-Reboot once after a fresh install to apply the USB rule. The package
-starts the service with `graphical-session.target` for desktop users.
-The login dependency belongs to the package, so `is-enabled` may report
-`disabled` without a personal enable link. Check `is-active` after login.
-To opt out, run `systemctl --user mask --now antec-flux-temp.service`.
-Use `unmask` to restore startup on subsequent logins.
-
-Upgrades request a restart of active services through Debian's systemd
-helper. If you stopped the old unit during migration or local policy
-prevents an automatic restart, run:
+- **First install** — reboot once to apply the USB access rule, then log in.
+- **Upgrade** — the package requests a restart of active services. If you stopped
+  the old service or the display did not update, run the two commands below.
 
 ```sh
 systemctl --user daemon-reload
 systemctl --user restart antec-flux-temp.service
 ```
 
-## Diagnostics
+Run all `systemctl --user` commands as your desktop user. The package starts the
+service through `graphical-session.target`. No personal enable link is required.
+
+## Migration
+
+Skip this section if you have always used the package-managed login startup
+introduced in 1.1.1. For a manually enabled service, including a typical 1.1.0
+installation, run this as the account that enabled it **before upgrading**:
 
 ```sh
-antec-flux-temp --check
-systemctl --user status antec-flux-temp
-journalctl --user -u antec-flux-temp -b -n 20
+systemctl --user disable --now antec-flux-temp.service
 ```
 
-The check prints CPU and GPU millidegrees and the encoded frame without
-writing to USB. If the panel stays dark, check the internal USB connection,
-the device revision and session permissions. Run as the logged-in user.
-To report a problem, include the OS, panel revision, GPU driver version
-and relevant log lines with personal information removed.
+For a standalone installation, back up and move any old
+`~/.config/systemd/user/antec-flux-temp.service` outside the unit directory.
+Check for an overriding `/etc/udev/rules.d/70-antec-flux-display.rules` and
+back up your local changes before moving it aside. Remove only startup entries
+you created for this program. Keep the old script until the new service works.
+Continue with [installation](#install), including the restart after migration.
+
+## Check the display
+
+```sh
+antec-flux-temp --version
+antec-flux-temp --check
+systemctl --user is-active antec-flux-temp.service
+journalctl --user -u antec-flux-temp.service -b -n 20 --no-pager
+```
+
+`--check` reads sensors without sending anything to USB. For example,
+`CPU=40750` means 40.75 °C. Exit code 0 means at least one sensor worked,
+so check both fields. `None` marks a missing reading. Look for `active` and
+a `USB OK` entry after the last `Display:` error to confirm that the service sent a frame.
+A successful USB transfer alone cannot confirm what the panel shows.
+
+| Symptom | Next check |
+| --- | --- |
+| `lsusb` finds no panel | Check the case USB connection with the machine powered off. |
+| Service is active but the panel is dark | Check the journal for permission, revision or device errors. Make sure only one program is driving the panel. |
+| `is-enabled` reports `disabled` | The package owns the login link. Check `is-active` after graphical login. |
+| CPU or GPU reading is missing or unexpected | Check [sensor sources, selection and limits](docs/sensors.md). |
+
+To opt out of automatic startup, run `systemctl --user mask --now antec-flux-temp.service`.
+Run `systemctl --user unmask antec-flux-temp.service` to restore it for the next login.
 
 ## Remove
 
@@ -98,11 +111,14 @@ and relevant log lines with personal information removed.
 sudo apt remove antec-flux-temp
 ```
 
-Removal requests a stop in running user sessions and removes the packaged
-login dependency. If local service policy blocks the request, log out
-and back in. The package never edits personal unit files, enable links
-or masks. Remove any legacy per-user enable link with the migration step
-above **before** uninstalling.
+The package requests a stop in running sessions and removes its login link.
+If local policy prevents the stop, log out and back in. Your personal masks,
+overrides and legacy links remain. For an old manual enable link, run the
+[migration command](#migration) before removing the package.
+
+## Build from source
+
+See [build prerequisites, commands and tests](CONTRIBUTING.md#build-and-test).
 
 ## License
 
