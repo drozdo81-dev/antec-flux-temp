@@ -40,10 +40,11 @@ and a desktop that starts `graphical-session.target`. KDE Plasma is optional.
 | Multiple GPUs or CPU only | Automatic or explicit selection | Simulated only |
 
 Simulated tests use sample inputs. The Ubuntu 24.04 CI job checks code and
-packaging without a physical display. We tested the 1.2.0 USB transfer
-on Kubuntu 26.04 with a Ryzen CPU and an NVIDIA GPU. We also verified
-startup before login after rebooting an Ubuntu 24.04 virtual machine.
-Pre-login display output and resume recovery still need [hardware reports](CONTRIBUTING.md#report-a-problem).
+packaging without a physical display. On Kubuntu 26.04 with AMD Ryzen and NVIDIA hardware, we
+verified that version 1.2.0 displayed both temperatures before graphical
+login after a reboot. The same service continued running after login.
+We also tested service startup in an Ubuntu 24.04 virtual machine.
+Resume recovery still needs [hardware reports](CONTRIBUTING.md#report-a-problem).
 
 ## Install
 
@@ -103,6 +104,19 @@ sudo antec-flux-temp --service-mode system
 systemctl is-active antec-flux-temp.service
 sudo journalctl -u antec-flux-temp.service -b -n 20 --no-pager
 ```
+
+To verify boot startup, reboot and wait at the login screen. Check that
+both readings appear. After login, run these commands without sudo.
+
+```sh
+antec-flux-temp --doctor
+systemctl --user is-active antec-flux-temp.service
+```
+
+Expect system mode with the system service active. The user service
+should report `inactive` (a nonzero exit status is expected). If the
+panel stays blank, check the journal command above for `USB OK` or
+a device error from this boot.
 
 For custom system settings, run `sudo antec-flux-temp --configure --system`
 and then `sudo systemctl restart antec-flux-temp.service`. The `--system`

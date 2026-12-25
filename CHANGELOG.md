@@ -16,6 +16,8 @@
   `sudo antec-flux-temp --service-mode system`. The system service runs as
   a dedicated unprivileged account and has its own configuration. Switch
   back with `sudo antec-flux-temp --service-mode user`.
+- Verified CPU and GPU readings on the physical panel before login and
+  continued operation after login on Kubuntu 26.04 (AMD Ryzen, NVIDIA).
 
 ### Install or upgrade on amd64
 
