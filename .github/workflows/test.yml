@@ -42,6 +42,9 @@ jobs:
           pid() { systemctl --user show "$unit" -p MainPID --value; }
           old=$(pid)
           test "$old" -gt 0
+          # An empty ConditionPathExistsGlob resets ALL unit conditions,
+          # including the new system-mode guard. Limit it to the old unit.
+          rm "$XDG_RUNTIME_DIR/systemd/user/$unit.d/vm.conf"
           sudo dpkg -i dist/*.deb
           sleep 2
           systemctl --user is-active "$unit"
