@@ -1,10 +1,11 @@
 [Unit]
 ConditionPathExistsGlob=/sys/bus/usb/devices/*/idVendor
 Description=Antec FLUX Pro CPU and GPU display
+PartOf=graphical-session.target
 [Service]
 ExecStart=/usr/bin/python3 -I /usr/bin/antec-flux-temp
 Restart=on-failure
 RestartSec=8
 NoNewPrivileges=yes
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target
