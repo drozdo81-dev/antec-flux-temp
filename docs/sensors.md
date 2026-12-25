@@ -134,6 +134,10 @@ the sensor is eligible for automatic selection. Only pin a selector when
 The diagnostic report includes `service_mode`, both `services` states,
 `usb` details and the selected `config` scope. Each of `cpu` and `gpu`
 shows the requested `selector`, actual `source` and `millidegrees`.
+If the configuration cannot be read or is invalid, `--doctor --json`
+returns only an `{"error": "..."}` object. Check the exit status before
+parsing the report (1 for a file access error, 2 for invalid settings).
+
 Service state is informational. A stopped service can still pass sensor
 and USB checks.
 
@@ -146,10 +150,35 @@ and USB checks.
 
 Invalid options and invalid sensor settings return 2. A successful
 `--once` confirms the transfer even if the frame contains missing readings.
-Stop the active service before using `--once` or starting a foreground copy
-in user mode. In system mode run a single transfer with
-`sudo -u antec-flux-temp antec-flux-temp --system --once`. Restart the
-service afterwards to resume the regular refresh.
+
+### Test a single USB transfer
+
+For routine checks, use `--check` or `--doctor` while the service runs.
+For a real transfer, the panel must be free. Check the mode with
+`antec-flux-temp --doctor`, then use only the matching block below.
+If the stop command fails, skip the test. Run the final start command
+even if the transfer fails. If the service was intentionally stopped
+before testing, leave it stopped.
+
+**User mode** (run as the logged-in desktop user)
+
+```sh
+systemctl --user stop antec-flux-temp.service &&
+  antec-flux-temp --once
+systemctl --user start antec-flux-temp.service
+```
+
+**System mode** (the transfer runs as the dedicated service account)
+
+```sh
+sudo systemctl stop antec-flux-temp.service &&
+  sudo -u antec-flux-temp antec-flux-temp --system --once
+sudo systemctl start antec-flux-temp.service
+```
+
+Stopping the service temporarily pauses updates. It does not change
+the selected startup mode. Avoid running another foreground copy while
+the service owns the panel.
 
 ## Troubleshooting
 

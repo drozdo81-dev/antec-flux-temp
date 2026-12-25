@@ -30,7 +30,9 @@ is especially useful for configurations currently marked as simulated.
 
 ## Build and test
 
-On Kubuntu amd64, install the build and test dependencies. Use Python 3.11
+On Kubuntu amd64, install the build and test dependencies. Building the
+package requires dpkg 1.21.9 or newer for `dpkg-deb --threads-max`.
+This requirement applies only to building from source. Use Python 3.11
 or newer, or install `python3-tomli` for Python 3.8–3.10. The unit
 tests use libusb. NVML and a physical panel are optional.
 

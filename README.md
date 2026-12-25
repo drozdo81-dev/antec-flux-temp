@@ -20,8 +20,10 @@ and leave fan and pump control to your existing setup.
 
 Connect the display to an internal USB header. With `usbutils` installed,
 run `lsusb -d 2022:0522`. The service expects **one** matching panel,
-revision `0006`, with interrupt OUT endpoint `03` on interface 0. Other
-revisions are unverified.
+revision `0006`, with interrupt OUT endpoint `03` on interface 0. Version 1.2.0
+rejects other revisions. The USB ID alone does not confirm compatibility.
+After installation, run `antec-flux-temp --doctor` to check the revision
+and endpoint.
 
 The `.deb` targets **amd64**. Debian, Ubuntu and their derivatives may work
 if they meet the package dependencies. You need Python 3.11 or newer
@@ -106,7 +108,8 @@ sudo journalctl -u antec-flux-temp.service -b -n 20 --no-pager
 ```
 
 To verify boot startup, reboot and wait at the login screen. Check that
-both readings appear. After login, run these commands without sudo.
+each enabled sensor shows a reading. If you set `gpu = "none"`, only
+the CPU reading is expected. After login, run these commands without sudo.
 
 ```sh
 antec-flux-temp --doctor
