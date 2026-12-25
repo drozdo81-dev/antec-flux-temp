@@ -13,5 +13,6 @@ units="$root/usr/lib/systemd/user"
 install -Dm644 "packaging/$p.service" "$units/$p.service"
 mkdir -p dist
 install -Dm644 README.md "$root/usr/share/doc/$p/README.md"
+install -Dm644 LICENSE "$root/usr/share/doc/$p/copyright"
 export SOURCE_DATE_EPOCH=1798156800
 dpkg-deb --root-owner-group --build "$root" dist/

@@ -1,5 +1,7 @@
 # Antec FLUX Pro temperature display for Linux
 
+> This is an independent, community-developed open-source project. It is not affiliated with, endorsed by, or sponsored by Antec, Inc. All trademarks belong to their respective owners.
+
 A small, unofficial user service that shows AMD CPU and NVIDIA GPU temperatures
 on the case display. Tested on Kubuntu amd64 with the FLUX Pro Noctua Edition.
 No fan or pump control.
@@ -8,7 +10,7 @@ No fan or pump control.
 
 - One USB panel with ID 2022:0522, revision 0006, interrupt OUT endpoint 03.
 - AMD k10temp with the Tctl sensor and an NVIDIA driver providing NVML (GPU 0).
-- A local graphical session with systemd, udev and logind. Other panels and
+- A local graphical session with systemd, udev and logind. AMD Radeon and Intel GPUs are not supported. Other panels and
   GPU vendors have not been tested.
 
 The service samples every two seconds and sends each reading four times to
@@ -58,4 +60,6 @@ systemctl --user disable --now antec-flux-temp.service
 sudo apt remove antec-flux-temp
 ```
 
-This project is independent of Antec and Noctua.
+## License
+
+[MIT](LICENSE)
