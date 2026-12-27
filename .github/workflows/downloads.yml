@@ -12,7 +12,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      - name: Update badge data only when the count changes
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: download-stats
+          path: stats
+      - name: Refresh README badges and installer count
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -22,9 +29,13 @@ jobs:
           total=$(gh api --paginate "$api/releases?per_page=100" |
             jq -se '[.[][] | select(.draft == false) | .assets[] | select(.name | endswith(".deb")) | .download_count] | add // 0')
           [[ "$total" =~ ^[0-9]+$ ]]
-          data=$(printf '{"schemaVersion":1,"label":".deb downloads","message":"%s","color":"007ec6"}' "$total" | base64 -w0)
-          old=$(gh api "$api/contents/count.json?ref=download-stats")
-          if [[ $(jq -r '.content' <<<"$old" | tr -d '\n') != "$data" ]]; then
-            gh api -X PUT "$api/contents/count.json" -f branch=download-stats \
-              -f message="Update installer count" -f content="$data" -f sha="$(jq -r .sha <<<"$old")" --silent
+          version=$(gh api "$api/releases/latest" --jq .tag_name)
+          python3 scripts/badges.py stats "$version" "$total"
+          cd stats
+          git add count.json downloads.svg release.svg license.svg
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Refresh README badges"
+            git push origin HEAD:download-stats
           fi

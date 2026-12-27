@@ -1,9 +1,9 @@
 # Antec FLUX Pro temperature display for Linux
 
 [![Tests and package build](https://github.com/drozdo81-dev/antec-flux-temp/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/drozdo81-dev/antec-flux-temp/actions/workflows/test.yml)
-[![Latest release](https://img.shields.io/github/v/release/drozdo81-dev/antec-flux-temp)](https://github.com/drozdo81-dev/antec-flux-temp/releases/latest)
-[![.deb downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdrozdo81-dev%2Fantec-flux-temp%2Fdownload-stats%2Fcount.json)](https://github.com/drozdo81-dev/antec-flux-temp/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Latest release](https://raw.githubusercontent.com/drozdo81-dev/antec-flux-temp/download-stats/release.svg)](https://github.com/drozdo81-dev/antec-flux-temp/releases/latest)
+[![.deb downloads](https://raw.githubusercontent.com/drozdo81-dev/antec-flux-temp/download-stats/downloads.svg)](https://github.com/drozdo81-dev/antec-flux-temp/releases)
+[![License: MIT](https://raw.githubusercontent.com/drozdo81-dev/antec-flux-temp/download-stats/license.svg)](LICENSE)
 
 Show CPU and GPU temperatures on your Antec FLUX Pro case display. The
 service starts at **desktop login** by default. Choose **system mode** to
